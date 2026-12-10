@@ -1,0 +1,17 @@
+services:
+  binanvil:
+    build: .
+    container_name: binanvil
+    user: "1000:1000"
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/opt/binanvil/data
+    environment:
+      - BINANVIL_DATA_DIR=/opt/binanvil/data
+      - BINANVIL_MAX_UPLOAD_MB=512
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

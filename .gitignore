@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+data/uploads/*
+data/workspace/*
+!data/uploads/.gitkeep
+!data/workspace/.gitkeep
+.DS_Store

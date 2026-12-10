@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BinAnvil — Firmware & Binary Forensics Workbench</title>
+  <style>
+    :root {
+      --bg-main: #1e2229;
+      --bg-panel: #282d37;
+      --bg-hover: #323844;
+      --border: #3a414f;
+      --text-main: #e4e8ef;
+      --text-muted: #9aa3b2;
+      --accent: #5c9ce6;
+      --accent-green: #4ec994;
+      --accent-warn: #e6a15c;
+      --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg-main); color: var(--text-main); font-family: system-ui, -apple-system, sans-serif; line-height: 1.45; }
+    header { background: var(--bg-panel); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.4px; }
+    header span { color: var(--text-muted); font-size: 0.85rem; }
+    .container { max-width: 1440px; margin: 20px auto; padding: 0 20px; }
+    .dropzone {
+      background: var(--bg-panel); border: 2px dashed var(--border); border-radius: 8px;
+      padding: 36px; text-align: center; cursor: pointer; transition: 0.15s;
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: var(--bg-hover); }
+    .meta-bar {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;
+      margin-top: 18px;
+    }
+    .card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; }
+    .card-label { font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.6px; }
+    .card-val { font-size: 0.95rem; font-weight: 600; margin-top: 4px; word-break: break-all; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 20px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .tab-btn {
+      background: var(--bg-panel); color: var(--text-muted); border: 1px solid var(--border);
+      padding: 7px 14px; border-radius: 5px; cursor: pointer; font-size: 0.85rem; font-weight: 600;
+    }
+    .tab-btn.active { background: var(--accent); color: #11161d; border-color: var(--accent); }
+    .panel { display: none; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 6px; padding: 16px; margin-top: 12px; }
+    .panel.active { display: block; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    select, input, button.action {
+      background: var(--bg-main); color: var(--text-main); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 4px; font-size: 0.85rem;
+    }
+    button.action { background: var(--accent); color: #11161d; font-weight: 600; cursor: pointer; border: none; }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.82rem; }
+    th, td { text-align: left; padding: 5px 10px; border-bottom: 1px solid #303642; }
+    th { color: var(--text-muted); font-weight: 600; }
+    .addr { color: var(--accent); }
+    .bytes { color: var(--text-muted); }
+    .mnem { color: var(--accent-green); font-weight: 600; }
+    pre { font-family: var(--mono); font-size: 0.83rem; background: var(--bg-main); padding: 14px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+    .gallery-item { background: var(--bg-main); border: 1px solid var(--border); border-radius: 6px; padding: 10px; text-align: center; }
+    .gallery-item img { max-width: 100%; max-height: 150px; object-fit: contain; margin-bottom: 8px; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.75rem; background: #343b48; color: var(--accent-warn); }
+  </style>
+</head>
+<body>
+<header>
+  <h1>⚒️ BinAnvil</h1>
+  <span>Multi-Architecture Disassembler, Decompiler & Embedded OS Forensics Workbench</span>
+</header>
+
+<div class="container">
+  <div class="dropzone" id="dropzone">
+    <p style="font-size:1.05rem;font-weight:600;">Drop firmware image, ROM dump, ELF/PE, or EDID binary here</p>
+    <p style="color:var(--text-muted);font-size:0.85rem;margin-top:6px;">Supports 6502/MELPS740, 6800/6809/HC11, ARM/Thumb/AArch64, x86/64, MIPS, Xtensa, RISC-V, OpenRISC, SquashFS, Audio & EDID</p>
+    <input type="file" id="fileInput" hidden />
+  </div>
+
+  <div id="statusMsg" style="margin-top:12px;color:var(--accent);font-weight:600;"></div>
+
+  <div id="workspace" style="display:none;">
+    <div class="meta-bar" id="metaBar"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="disasmTab">Assembly</button>
+      <button class="tab-btn" data-tab="decompileTab">Pseudo-C Decompiler</button>
+      <button class="tab-btn" data-tab="hexTab">Hex Viewer</button>
+      <button class="tab-btn" data-tab="linuxTab">Embedded OS / Partitions</button>
+      <button class="tab-btn" data-tab="imagesTab">Carved Images</button>
+      <button class="tab-btn" data-tab="audioTab">Audio Carver & Encoder</button>
+      <button class="tab-btn" data-tab="edidTab">EDID Display EEPROM</button>
+      <button class="tab-btn" data-tab="secretsTab">Keys, Secrets & Strings</button>
+    </div>
+
+    <div class="panel active" id="disasmTab">
+      <div class="toolbar">
+        <label>Architecture:</label>
+        <select id="archSelect"></select>
+        <label>Offset (hex):</label>
+        <input type="text" id="offsetInput" value="0x0" size="10" />
+        <label>Base Addr (hex):</label>
+        <input type="text" id="baseInput" value="0x0" size="10" />
+        <button class="action" onclick="reloadDisasm(false)">Disassemble Slice</button> <button class="action" style="background:var(--accent-green);" onclick="reloadDisasm(true)">Disassemble Entire File</button> <button class="action" style="background:var(--accent-warn);" onclick="downloadFullAsm()">Download Full .ASM</button>
+      </div>
+      <div style="max-height:560px;overflow-y:auto;">
+        <table><thead><tr><th>Address</th><th>Bytes</th><th>Mnemonic</th><th>Operands</th></tr></thead><tbody id="disasmBody"></tbody></table>
+      </div>
+    </div>
+
+    <div class="panel" id="decompileTab">
+      <div class="toolbar">
+        <button class="action" onclick="runDecompile()">Lift Selected Offset to Pseudo-C</button>
+      </div>
+      <pre id="pseudoCOutput">Click "Lift Selected Offset to Pseudo-C" to run Rizin decompilation...</pre>
+    </div>
+
+    <div class="panel" id="hexTab">
+      <div class="toolbar">
+        <label>Hex Offset:</label>
+        <input type="text" id="hexOffsetInput" value="0x0" size="10" />
+        <button class="action" onclick="loadHex()">Jump</button>
+      </div>
+      <table><thead><tr><th>Offset</th><th>Hex Bytes</th><th>ASCII</th></tr></thead><tbody id="hexBody"></tbody></table>
+    </div>
+
+    <div class="panel" id="linuxTab"><div id="linuxContent"></div></div>
+    <div class="panel" id="imagesTab"><div class="gallery" id="imagesGallery"></div></div>
+
+    <div class="panel" id="audioTab">
+      <div class="toolbar">
+        <span style="font-weight:600;">Raw PCM Encoder:</span>
+        <input type="text" id="rawAudioOffset" value="0x0" size="8" placeholder="Offset" />
+        <input type="number" id="rawAudioLen" value="32768" style="width:100px;" placeholder="Bytes" />
+        <select id="rawAudioCodec">
+          <option value="u8">8-bit Unsigned PCM (u8)</option>
+          <option value="s16le">16-bit Signed PCM LE</option>
+          <option value="mulaw">G.711 µ-law</option>
+          <option value="alaw">G.711 A-law</option>
+        </select>
+        <select id="rawAudioRate">
+          <option value="8000">8000 Hz</option>
+          <option value="11025">11025 Hz</option>
+          <option value="16000">16000 Hz</option>
+          <option value="22050">22050 Hz</option>
+          <option value="44100">44100 Hz</option>
+        </select>
+        <button class="action" onclick="encodeManualAudio()">Encode Slice to WAV</button>
+      </div>
+      <div id="manualAudioPlayer" style="margin-bottom:14px;"></div>
+      <div id="audioList"></div>
+    </div>
+
+    <div class="panel" id="edidTab"><div id="edidContent"></div></div>
+    <div class="panel" id="secretsTab"><div id="secretsContent"></div></div>
+  </div>
+</div>
+
+<script>
+let currentJobId = null;
+
+async function initArchList() {
+  try {
+    const res = await fetch('/api/architectures');
+    const list = await res.json();
+    document.getElementById('archSelect').innerHTML = list
+      .map(a => `<option value="${a.id}">${a.name} [${a.endian.toUpperCase()}]</option>`)
+      .join('');
+  } catch (e) {
+    document.getElementById('statusMsg').textContent = 'Failed to load architectures: ' + e.message;
+  }
+}
+initArchList();
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+const dz = document.getElementById('dropzone');
+const fi = document.getElementById('fileInput');
+dz.onclick = () => fi.click();
+dz.ondragover = e => { e.preventDefault(); dz.classList.add('dragover'); };
+dz.ondragleave = () => dz.classList.remove('dragover');
+dz.ondrop = e => { e.preventDefault(); dz.classList.remove('dragover'); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); };
+fi.onchange = () => { if (fi.files[0]) uploadFile(fi.files[0]); };
+
+async function uploadFile(file) {
+  const st = document.getElementById('statusMsg');
+  st.style.color = 'var(--accent)';
+  st.textContent = `Analyzing ${file.name} (${file.size.toLocaleString()} bytes)...`;
+  try {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/analyze', { method: 'POST', body: fd });
+    if (!res.ok) {
+      st.style.color = 'var(--accent-warn)';
+      st.textContent = `Server Error (${res.status}): ${await res.text()}`;
+      return;
+    }
+    const data = await res.json();
+    currentJobId = data.job_id;
+    st.style.color = 'var(--accent-green)';
+    st.textContent = `Loaded ${data.filename} (${data.disassembly.length.toLocaleString()} instructions decoded)`;
+    document.getElementById('workspace').style.display = 'block';
+    const d = data.detection;
+    document.getElementById('archSelect').value = d.arch_id;
+    document.getElementById('offsetInput').value = '0x' + d.entry_offset.toString(16).toUpperCase();
+    document.getElementById('metaBar').innerHTML = `
+      <div class="card"><div class="card-label">File &amp; Size</div><div class="card-val">${data.filename} (${data.size.toLocaleString()} B)</div></div>
+      <div class="card"><div class="card-label">Detected ISA &amp; Endian</div><div class="card-val" style="color:var(--accent-green);">${d.arch_name} (${d.endian.toUpperCase()})</div></div>
+      <div class="card"><div class="card-label">Container &amp; Confidence</div><div class="card-val">${d.container} — ${d.confidence}</div></div>
+      <div class="card"><div class="card-label">SHA-256</div><div class="card-val" style="font-family:var(--mono);font-size:0.78rem;">${data.sha256}</div></div>
+    `;
+    renderDisasm(data.disassembly);
+    loadHex();
+    document.getElementById('imagesGallery').innerHTML = data.images.length
+      ? data.images.map(img => `<div class="gallery-item"><img src="/artifacts/${currentJobId}/images/${img.filename}"/><div style="font-size:0.8rem;">${img.type} @ ${img.offset} (${img.size} B)</div></div>`).join('')
+      : '<p style="color:var(--text-muted);">No embedded images carved.</p>';
+    document.getElementById('audioList').innerHTML = data.audio.length
+      ? data.audio.map(a => `<div class="card" style="margin-bottom:8px;"><div><strong>${a.type}</strong> @ ${a.offset} (${a.size} B)</div><audio controls src="/artifacts/${currentJobId}/audio/${a.filename}" style="margin-top:6px;width:100%;"></audio></div>`).join('')
+      : '<p style="color:var(--text-muted);">No containerized WAV/OGG streams found. Use the Raw PCM Encoder above to test headerless voice samples.</p>';
+    document.getElementById('edidContent').innerHTML = data.edid.length
+      ? data.edid.map(e => `<div class="card" style="margin-bottom:8px;"><strong>${e.monitor_name}</strong> (${e.manufacturer}) — EDID v${e.version} @ ${e.offset} | Native: <span style="color:var(--accent-green);">${e.native_resolution}</span> | Checksum: ${e.checksum_valid ? 'VALID' : 'INVALID'}</div>`).join('')
+      : '<p style="color:var(--text-muted);">No EDID display descriptor blocks detected.</p>';
+    const partsHtml = data.firmware_map.partitions.map(p => `<tr><td class="addr">${p.offset}</td><td>${p.type}</td></tr>`).join('');
+    const auditHtml = data.firmware_map.audit.map(a => `<div class="card" style="margin-top:10px;"><div class="card-label">${a.item}</div><pre style="margin-top:6px;">${a.detail}</pre></div>`).join('');
+    document.getElementById('linuxContent').innerHTML = (partsHtml ? `<table><thead><tr><th>Offset</th><th>Signature / Partition</th></tr></thead><tbody>${partsHtml}</tbody></table>` : '<p style="color:var(--text-muted);">No embedded Linux filesystem headers detected.</p>') + auditHtml;
+    const secHtml = data.secrets.map(s => `<div class="card" style="margin-bottom:8px;border-color:var(--accent-warn);"><span class="badge">${s.category}</span> @ ${s.offset}<pre style="margin-top:6px;">${s.value}</pre></div>`).join('');
+    const strHtml = data.strings.map(s => `<tr><td class="addr">${s.offset}</td><td>${s.text}</td></tr>`).join('');
+    document.getElementById('secretsContent').innerHTML = secHtml + `<h4 style="margin:14px 0 8px;">Extracted ASCII Strings</h4><div style="max-height:420px;overflow-y:auto;"><table><thead><tr><th>Offset</th><th>String</th></tr></thead><tbody>${strHtml}</tbody></table></div>`;
+  } catch (err) {
+    st.style.color = 'var(--accent-warn)';
+    st.textContent = 'Upload failed: ' + err.message;
+  }
+}
+
+function renderDisasm(lines) {
+  document.getElementById('disasmBody').innerHTML = lines.map(l =>
+    `<tr><td class="addr">${l.address}</td><td class="bytes">${l.bytes}</td><td class="mnem">${l.mnemonic}</td><td>${l.operands}</td></tr>`
+  ).join('');
+}
+
+async function reloadDisasm(full = false) {
+  const st = document.getElementById('statusMsg');
+  if (!currentJobId) {
+    st.style.color = 'var(--accent-warn)';
+    st.textContent = 'Drop a file first before clicking Disassemble.';
+    return;
+  }
+  const arch = document.getElementById('archSelect').value;
+  const off = parseInt(document.getElementById('offsetInput').value, 16) || 0;
+  const base = parseInt(document.getElementById('baseInput').value, 16) || 0;
+  st.style.color = 'var(--accent)';
+  st.textContent = full ? `Disassembling ENTIRE file (${arch})...` : `Disassembling slice (${arch}) from 0x${off.toString(16).toUpperCase()}...`;
+  try {
+    const res = await fetch(`/api/disasm/${currentJobId}?arch_id=${encodeURIComponent(arch)}&offset=${off}&base_addr=${base}&full=${full}`);
+    if (!res.ok) {
+      st.style.color = 'var(--accent-warn)';
+      st.textContent = `Disasm Error (${res.status}): ${await res.text()}`;
+      return;
+    }
+    const data = await res.json();
+    renderDisasm(data.lines);
+    st.style.color = 'var(--accent-green)';
+    st.textContent = `Rendered ${data.lines.length.toLocaleString()} instructions (${arch}${full ? ', full file' : ''}).`;
+  } catch (e) {
+    st.style.color = 'var(--accent-warn)';
+    st.textContent = 'Disasm failed: ' + e.message;
+  }
+}
+
+function downloadFullAsm() {
+  const st = document.getElementById('statusMsg');
+  if (!currentJobId) {
+    st.style.color = 'var(--accent-warn)';
+    st.textContent = 'Drop a file first before downloading .ASM.';
+    return;
+  }
+  const arch = document.getElementById('archSelect').value;
+  const off = parseInt(document.getElementById('offsetInput').value, 16) || 0;
+  const base = parseInt(document.getElementById('baseInput').value, 16) || 0;
+  st.style.color = 'var(--accent-green)';
+  st.textContent = `Downloading full .ASM for ${arch}...`;
+  window.location.href = `/api/disasm-export/${currentJobId}?arch_id=${arch}&offset=${off}&base_addr=${base}`;
+}
+
+async function runDecompile() {
+  if (!currentJobId) return;
+  document.getElementById('pseudoCOutput').textContent = 'Lifting instructions via Rizin...';
+  const arch = document.getElementById('archSelect').value;
+  const off = parseInt(document.getElementById('offsetInput').value, 16) || 0;
+  const res = await fetch(`/api/decompile/${currentJobId}?arch_id=${arch}&offset=${off}`);
+  const data = await res.json();
+  document.getElementById('pseudoCOutput').textContent = data.pseudo_c;
+}
+
+async function loadHex() {
+  if (!currentJobId) return;
+  const off = parseInt(document.getElementById('hexOffsetInput').value, 16) || 0;
+  const res = await fetch(`/api/hex/${currentJobId}?offset=${off}&length=512`);
+  const data = await res.json();
+  document.getElementById('hexBody').innerHTML = data.rows.map(r =>
+    `<tr><td class="addr">${r.offset}</td><td>${r.hex}</td><td>${r.ascii}</td></tr>`
+  ).join('');
+}
+
+async function encodeManualAudio() {
+  if (!currentJobId) return;
+  const off = parseInt(document.getElementById('rawAudioOffset').value, 16) || 0;
+  const len = parseInt(document.getElementById('rawAudioLen').value, 10) || 32768;
+  const codec = document.getElementById('rawAudioCodec').value;
+  const rate = document.getElementById('rawAudioRate').value;
+  const res = await fetch(`/api/encode-raw-audio/${currentJobId}?offset=${off}&length=${len}&codec=${codec}&rate=${rate}`, { method: 'POST' });
+  const data = await res.json();
+  document.getElementById('manualAudioPlayer').innerHTML = `<audio controls autoplay src="${data.url}" style="width:100%;"></audio>`;
+}
+</script>
+</body>
+</html>
